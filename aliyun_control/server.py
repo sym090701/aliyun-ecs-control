@@ -284,6 +284,16 @@ def create_handler(config: Config, fleet: ControlFleet):
                     HTTPStatus.OK,
                     {"ok": True, "authenticated": self._authenticated()},
                 )
+            elif path == "/healthz":
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ok": True,
+                        "service": "aliyun-ecs-control",
+                        "status": "healthy",
+                        "version": self.server_version.split("/", 1)[-1],
+                    },
+                )
             elif path == "/api/passkeys":
                 if self._require_auth():
                     self._send_json(HTTPStatus.OK, {"ok": True, "data": passkeys.public_list()})

@@ -178,6 +178,11 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 401)
         self.assertFalse(data["ok"])
 
+    def test_healthz_is_public_and_contains_only_service_status(self):
+        status, data, _ = self.request("GET", "/healthz")
+        self.assertEqual(status, 200)
+        self.assertEqual(data, {"ok": True, "service": "aliyun-ecs-control", "status": "healthy", "version": "2.2"})
+
     def test_login_uses_random_session_cookie(self):
         first = self.login_cookie()
         second = self.login_cookie()

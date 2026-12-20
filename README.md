@@ -17,6 +17,7 @@
 - Passkey 登录（WebAuthn）、多设备 Passkey 管理和 TOTP 恢复登录；
 - 六位 TOTP 登录、随机会话 Cookie、登录限速和同源检查；
 - systemd Web 服务和每分钟自动化定时器；
+- 提供无需登录的只读 `/healthz` 服务探针，返回版本和运行状态；
 - CLI 支持状态查询、开关机、策略和计划管理。
 
 ## 运行结构
