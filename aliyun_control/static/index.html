@@ -17,6 +17,7 @@
       <input id="totp" name="totp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required autofocus>
       <div class="login-actions">
         <button class="button primary wide" type="submit">使用动态验证码登录</button>
+        <a id="sso-login" class="button secondary wide" href="/auth/oidc/start" hidden>使用统一登录</a>
         <button id="passkey-login" class="button secondary wide" type="button">使用 Passkey 登录</button>
       </div>
       <div id="login-error" class="form-error" role="alert"></div>

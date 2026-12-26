@@ -382,3 +382,5 @@ button:not(:disabled):active { transform: translateY(1px) scale(.99); }
   .empty-state { color: var(--muted); }
   .management-section, .management-heading { border-color: var(--line); }
 }
+
+#sso-login { display: grid; place-items: center; text-decoration: none; }

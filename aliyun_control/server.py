@@ -5,6 +5,7 @@ import ipaddress
 import json
 import logging
 import mimetypes
+import os
 import secrets
 import threading
 import time
@@ -63,13 +64,16 @@ class SessionStore:
     def __init__(self, lifetime_seconds: int) -> None:
         self.lifetime_seconds = lifetime_seconds
         self._sessions: Dict[str, float] = {}
+        self._sso_sessions = set()
         self._lock = threading.Lock()
 
-    def create(self) -> str:
+    def create(self, sso: bool = False) -> str:
         token = secrets.token_urlsafe(32)
         with self._lock:
             self._purge_locked()
-            self._sessions[token] = time.monotonic() + self.lifetime_seconds
+            self._sessions[token] = time.monotonic() + (min(self.lifetime_seconds, 900) if sso else self.lifetime_seconds)
+            if sso:
+                self._sso_sessions.add(token)
         return token
 
     def valid(self, token: str) -> bool:
@@ -80,15 +84,22 @@ class SessionStore:
             expires = self._sessions.get(token, 0)
             return expires > time.monotonic()
 
+    def is_sso(self, token: str) -> bool:
+        with self._lock:
+            self._purge_locked()
+            return token in self._sso_sessions
+
     def revoke(self, token: str) -> None:
         with self._lock:
             self._sessions.pop(token, None)
+            self._sso_sessions.discard(token)
 
     def _purge_locked(self) -> None:
         now = time.monotonic()
         expired = [token for token, expires in self._sessions.items() if expires <= now]
         for token in expired:
             self._sessions.pop(token, None)
+            self._sso_sessions.discard(token)
 
 
 class ChallengeStore:
@@ -132,13 +143,22 @@ def create_handler(config: Config, fleet: ControlFleet):
         raise ValueError("TOTP_SECRET must be configured for web login")
     passkeys = PasskeyStore(config.passkey_path, config.credential_key_path)
     challenges = ChallengeStore()
+    oidc_path = os.getenv("ECS_OIDC_CONFIG", "").strip()
+    if oidc_path:
+        from .oidc import OIDC
+        oidc = OIDC(oidc_path)
+    else:
+        oidc = None
     passkey_user_id = hashlib.sha256(b"aliyun-ecs-control-admin").digest()[:16]
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "ECSControl/2.2"
 
         def log_message(self, fmt: str, *args: Any) -> None:
-            LOG.info("%s - %s", self._client_ip(), fmt % args)
+            if urlparse(self.path).path == "/auth/oidc/callback":
+                LOG.info("%s - OIDC callback", self._client_ip())
+            else:
+                LOG.info("%s - %s", self._client_ip(), fmt % args)
 
         def _client_ip(self) -> str:
             peer = self.client_address[0]
@@ -249,9 +269,14 @@ def create_handler(config: Config, fleet: ControlFleet):
                     {"ok": False, "error": "TOTP must be configured for account and instance management"},
                 )
                 return False
+            if not limiter.allowed(self._client_ip()):
+                self._send_json(HTTPStatus.TOO_MANY_REQUESTS, {"ok": False, "error": "Too many attempts"})
+                return False
             if not self._totp_valid(body.get("totp")):
+                limiter.failed(self._client_ip())
                 self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "A current TOTP code is required"})
                 return False
+            limiter.succeeded(self._client_ip())
             body.pop("totp", None)
             return True
 
@@ -279,10 +304,46 @@ def create_handler(config: Config, fleet: ControlFleet):
                 self._send_file(STATIC_DIR / "app.css")
             elif path == "/app.js":
                 self._send_file(STATIC_DIR / "app.js")
+            elif path == "/auth/oidc/start" and oidc:
+                if not limiter.allowed(self._client_ip()):
+                    self._send_json(HTTPStatus.TOO_MANY_REQUESTS, {"ok": False, "error": "Too many attempts"})
+                    return
+                limiter.failed(self._client_ip())
+                try:
+                    state, destination = oidc.start()
+                    self.send_response(HTTPStatus.FOUND)
+                    self.send_header("Location", destination)
+                    self.send_header("Set-Cookie", f"ecs_oidc_state={state}; Path=/auth/oidc; HttpOnly; Secure; SameSite=Lax; Max-Age=120")
+                    self._security_headers()
+                    self.end_headers()
+                except Exception:
+                    LOG.warning("OIDC login initialization failed")
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": "SSO unavailable"})
+            elif path == "/auth/oidc/callback" and oidc:
+                query = parse_qs(parsed_url.query, keep_blank_values=True)
+                cookie = SimpleCookie(self.headers.get("Cookie", ""))
+                state_cookie = cookie.get("ecs_oidc_state")
+                try:
+                    valid = (len(query.get("state", [])) == 1 and len(query.get("code", [])) == 1
+                        and oidc.finish(state_cookie.value if state_cookie else "", query["state"][0], query["code"][0]))
+                except Exception:
+                    LOG.warning("OIDC login verification failed")
+                    valid = False
+                if not valid:
+                    self._send_json(HTTPStatus.UNAUTHORIZED, {"ok": False, "error": "SSO authentication failed"}, cookie="ecs_oidc_state=; Path=/auth/oidc; HttpOnly; Secure; SameSite=Lax; Max-Age=0")
+                    return
+                session = sessions.create(sso=True)
+                secure = "; Secure" if config.cookie_secure else ""
+                self.send_response(HTTPStatus.FOUND)
+                self.send_header("Location", "/")
+                self.send_header("Set-Cookie", "ecs_oidc_state=; Path=/auth/oidc; HttpOnly; Secure; SameSite=Lax; Max-Age=0")
+                self.send_header("Set-Cookie", f"ecs_control_session={session}; Path=/; HttpOnly; SameSite=Strict; Max-Age={min(config.session_hours * 3600, 900)}{secure}")
+                self._security_headers()
+                self.end_headers()
             elif path == "/api/session":
                 self._send_json(
                     HTTPStatus.OK,
-                    {"ok": True, "authenticated": self._authenticated()},
+                    {"ok": True, "authenticated": self._authenticated(), "sso_available": bool(oidc), "sso_session": sessions.is_sso(self._session_token())},
                 )
             elif path == "/healthz":
                 self._send_json(
@@ -383,6 +444,8 @@ def create_handler(config: Config, fleet: ControlFleet):
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             target_id, action = route
+            if sessions.is_sso(self._session_token()) and not self._require_step_up(body):
+                return
             try:
                 controller = fleet.controller(target_id)
             except KeyError as exc:

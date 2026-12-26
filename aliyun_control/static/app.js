@@ -29,6 +29,7 @@ let activityTargetId = null;
 let activityOffset = 0;
 let activityHasMore = false;
 let activityLoading = false;
+let ssoSession = false;
 
 function base64urlToBytes(value) {
   const text = String(value);
@@ -533,6 +534,7 @@ async function loginWithPasskey() {
     const credential = await navigator.credentials.get({ publicKey: prepareRequestOptions(options) });
     if (!credential) throw new Error("Passkey 登录被取消");
     await api("/api/passkeys/login/verify", { method: "POST", body: JSON.stringify({ credential: serializeCredential(credential) }) });
+    ssoSession = false;
     showDashboard();
     await refresh();
   } catch (error) {
@@ -702,7 +704,14 @@ async function runTargetAction(action, body, pendingLabel, successLabel) {
   setBusy(true, pendingLabel);
   showBanner("");
   try {
-    await api(`/api/targets/${encodeURIComponent(target.id)}/${action}`, { method: "POST", body: JSON.stringify(body || {}) });
+    const requestBody = { ...(body || {}) };
+    if (ssoSession) {
+      const code = window.prompt("请输入当前动态验证码以确认此操作：");
+      if (code === null) throw new Error("已取消操作");
+      if (!/^\d{6}$/.test(code)) throw new Error("请输入六位动态验证码");
+      requestBody.totp = code;
+    }
+    await api(`/api/targets/${encodeURIComponent(target.id)}/${action}`, { method: "POST", body: JSON.stringify(requestBody) });
     showBanner(`${target.name}：${successLabel}`);
     await refresh(true);
   } catch (error) {
@@ -720,6 +729,7 @@ elements.loginForm.addEventListener("submit", async (event) => {
   submit.disabled = true;
   try {
     await api("/api/login", { method: "POST", body: JSON.stringify({ totp: elements.totp.value }) });
+    ssoSession = false;
     elements.totp.value = "";
     showDashboard();
     await refresh();
@@ -903,6 +913,8 @@ elements.logoutButton.addEventListener("click", async () => {
 (async function initialize() {
   try {
     const session = await api("/api/session");
+    document.getElementById("sso-login").hidden = !session.sso_available;
+    ssoSession = !!session.sso_session;
     if (session.authenticated) {
       showDashboard();
       await refresh();

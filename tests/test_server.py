@@ -389,3 +389,31 @@ class ServerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class SSOFlowTests(ServerTests):
+    def test_sso_session_requires_totp_for_target_actions(self):
+        import os
+        from unittest.mock import patch
+        from urllib.parse import urlparse, parse_qs
+        class FakeOIDC:
+            def __init__(self, path): pass
+            def start(self): return ('test-state', 'https://id.example/authorize')
+            def finish(self, cookie, state, code): return (cookie, state, code) == ('test-state', 'test-state', 'code')
+        with patch.dict(os.environ, {'ECS_OIDC_CONFIG': '/unused'}), patch('aliyun_control.oidc.OIDC', FakeOIDC):
+            self._restart_server()
+            status, _, headers = self.request('GET', '/auth/oidc/start')
+            self.assertEqual(status, 302)
+            state_cookie = headers['Set-Cookie'].split(';', 1)[0]
+            connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=2)
+            connection.request('GET', '/auth/oidc/callback?state=test-state&code=code', headers={'Cookie': state_cookie})
+            response = connection.getresponse()
+            cookies = response.getheaders()
+            response.read()
+            self.assertEqual(response.status, 302)
+            session_cookie = next(v.split(';',1)[0] for k,v in cookies if k.lower() == 'set-cookie' and v.startswith('ecs_control_session='))
+            connection.close()
+            denied, _, _ = self.request('POST', '/api/targets/cn-one/start', {}, self.write_headers(session_cookie))
+            self.assertEqual(denied, 403)
+            code = pyotp.TOTP(self.config.totp_secret).now()
+            accepted, _, _ = self.request('POST', '/api/targets/cn-one/start', {'totp': code}, self.write_headers(session_cookie))
+            self.assertEqual(accepted, 200)
