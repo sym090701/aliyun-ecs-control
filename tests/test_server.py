@@ -3,6 +3,7 @@ import json
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -177,6 +178,21 @@ class ServerTests(unittest.TestCase):
         status, data, _ = self.request("GET", "/api/overview")
         self.assertEqual(status, 401)
         self.assertFalse(data["ok"])
+
+    def test_oracle_read_and_write_require_auth_and_step_up(self):
+        status, _, _ = self.request("GET", "/api/oracle")
+        self.assertEqual(status, 401)
+        status, _, _ = self.request("POST", "/api/oracle/start", {})
+        self.assertEqual(status, 401)
+        cookie = self.login_cookie()
+        status, _, _ = self.request("POST", "/api/oracle/start", {}, self.write_headers(cookie))
+        self.assertEqual(status, 403)
+        status, _, _ = self.request("POST", "/api/oracle/retry", {"enabled": True}, self.write_headers(cookie))
+        self.assertEqual(status, 403)
+        with patch("aliyun_control.oracle.OracleControl.overview", return_value={"configured": False}):
+            status, data, _ = self.request("GET", "/api/oracle", headers={"Cookie": cookie})
+        self.assertEqual(status, 200)
+        self.assertFalse(data["data"]["configured"])
 
     def test_healthz_is_public_and_contains_only_service_status(self):
         status, data, _ = self.request("GET", "/healthz")

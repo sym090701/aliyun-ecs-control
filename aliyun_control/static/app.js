@@ -30,6 +30,43 @@ let activityOffset = 0;
 let activityHasMore = false;
 let activityLoading = false;
 let ssoSession = false;
+let oracleState = null;
+
+async function refreshOracle() {
+  const info = document.querySelector("#oracle-info");
+  const result = document.querySelector("#oracle-result");
+  const start = document.querySelector("#oracle-start");
+  const retry = document.querySelector("#oracle-retry");
+  try {
+    oracleState = await api("/api/oracle");
+    info.textContent = oracleState.configured ? `${oracleState.name} · ${oracleState.region} · ${oracleState.status}` : "尚未配置 Oracle API";
+    result.textContent = oracleState.last_result || "";
+    start.disabled = !oracleState.configured || oracleState.status !== "STOPPED";
+    retry.disabled = !oracleState.configured;
+    retry.textContent = oracleState.enabled ? "暂停自动重试" : "启用自动重试";
+  } catch (error) {
+    info.textContent = `Oracle 状态读取失败：${error.message}`;
+    start.disabled = true;
+    retry.disabled = true;
+  }
+}
+
+async function oracleAction(action) {
+  const code = window.prompt("请输入当前六位动态验证码以确认操作：");
+  if (code === null) return;
+  if (!/^\d{6}$/.test(code)) { showBanner("请输入六位动态验证码", true); return; }
+  const body = { totp: code };
+  if (action === "retry") body.enabled = !oracleState.enabled;
+  try {
+    const result = await api(`/api/oracle/${action}`, {method: "POST", body: JSON.stringify(body)});
+    showBanner(result.last_result || "操作已完成");
+  } catch (error) { showBanner(error.message, true); }
+  await refreshOracle();
+}
+
+document.querySelector("#oracle-refresh").addEventListener("click", refreshOracle);
+document.querySelector("#oracle-start").addEventListener("click", () => oracleAction("start"));
+document.querySelector("#oracle-retry").addEventListener("click", () => oracleAction("retry"));
 
 function base64urlToBytes(value) {
   const text = String(value);
@@ -649,6 +686,7 @@ async function refresh(preserveBanner = false) {
   setBusy(true, "读取中");
   try {
     const data = await api("/api/overview");
+    await refreshOracle();
     targets = data.targets || [];
     if (!targets.some((target) => target.id === selectedId)) selectedId = targets[0]?.id || null;
     render();

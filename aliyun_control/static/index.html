@@ -42,6 +42,17 @@
 
     <div id="banner" class="banner" role="status" hidden></div>
 
+    <section class="management-section" aria-labelledby="oracle-heading">
+      <div class="management-section-heading"><div><p class="section-label">Oracle Cloud</p><h2 id="oracle-heading">实例恢复</h2></div></div>
+      <p id="oracle-info">正在读取 Oracle 配置…</p>
+      <p id="oracle-result" role="status"></p>
+      <div class="power-actions">
+        <button id="oracle-refresh" class="button quiet" type="button">刷新状态</button>
+        <button id="oracle-start" class="button primary" type="button" disabled>启动实例</button>
+        <button id="oracle-retry" class="button secondary" type="button" disabled>启用自动重试</button>
+      </div>
+    </section>
+
     <section id="fleet-view" class="fleet-layout">
       <aside class="fleet-panel" aria-labelledby="fleet-heading">
         <div class="fleet-heading">

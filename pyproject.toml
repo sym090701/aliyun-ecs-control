@@ -15,6 +15,7 @@ dependencies = [
   "webauthn>=2.8,<3",
   "Authlib>=1.6,<2",
   "requests>=2.32,<3",
+  "oci>=2.150,<3",
 ]
 
 [project.scripts]

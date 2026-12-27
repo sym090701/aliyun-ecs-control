@@ -6,3 +6,4 @@ webauthn>=2.8,<3
 backports.zoneinfo>=0.2.1,<1; python_version < "3.9"
 Authlib>=1.6,<2
 requests>=2.32,<3
+oci>=2.150,<3

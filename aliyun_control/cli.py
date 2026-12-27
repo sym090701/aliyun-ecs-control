@@ -94,6 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
     schedule.add_argument("--weekdays", help="Comma-separated weekdays, Monday=0 through Sunday=6")
     schedule.add_argument("--timezone", help="IANA timezone, for example Asia/Shanghai")
     commands.add_parser("serve")
+    commands.add_parser("oracle-check", help="Check the configured OCI recovery task")
     commands.add_parser("generate-token")
     totp = commands.add_parser("generate-totp")
     totp.add_argument("--issuer", default="Aliyun ECS Control")
@@ -125,6 +126,11 @@ def main() -> int:
         config = Config.from_env(require_web_token=False)
         ControlFleet(config)
         print(f"Managed configuration ready: {config.managed_config_path}")
+        return 0
+
+    if args.command == "oracle-check":
+        from .oracle import OracleControl
+        output(OracleControl().run())
         return 0
 
     config = Config.from_env(require_web_token=args.command == "serve")

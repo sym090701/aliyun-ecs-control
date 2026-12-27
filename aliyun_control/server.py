@@ -136,6 +136,8 @@ class ChallengeStore:
 
 
 def create_handler(config: Config, fleet: ControlFleet):
+    from .oracle import OracleControl
+    oracle = OracleControl(state_dir=config.state_path.parent)
     limiter = LoginLimiter()
     sessions = SessionStore(config.session_hours * 3600)
     totp = pyotp.TOTP(config.totp_secret) if config.totp_secret else None
@@ -361,6 +363,9 @@ def create_handler(config: Config, fleet: ControlFleet):
             elif path == "/api/overview":
                 if self._require_auth():
                     self._handle(fleet.overview)
+            elif path == "/api/oracle":
+                if self._require_auth():
+                    self._handle(oracle.overview)
             elif path == "/api/configuration":
                 if self._require_auth():
                     self._handle(fleet.configuration)
@@ -409,6 +414,15 @@ def create_handler(config: Config, fleet: ControlFleet):
                 self._send_json(HTTPStatus.OK, {"ok": True}, cookie=cookie)
                 return
             if not self._require_auth(write=True):
+                return
+
+            if path in {"/api/oracle/start", "/api/oracle/retry"}:
+                if not self._require_step_up(body):
+                    return
+                if path.endswith("/start"):
+                    self._handle(lambda: oracle.run(manual=True))
+                else:
+                    self._handle(lambda: oracle.enable(body.get("enabled")))
                 return
 
             if path == "/api/passkeys/register/options":

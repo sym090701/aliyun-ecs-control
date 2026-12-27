@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodically check Oracle recovery task
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
