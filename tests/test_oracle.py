@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -12,6 +13,11 @@ from aliyun_control.oracle import OracleControl
 class CapacityError(Exception):
     status = 500
     message = "Out of host capacity."
+
+
+class RateLimitError(Exception):
+    status = 429
+    message = "Too many requests"
 
 
 class FakeClient:
@@ -57,7 +63,10 @@ class OracleTests(unittest.TestCase):
         self.assertEqual(1, len(self.client.actions))
         self.control.run()
         self.assertEqual(1, len(self.client.actions))
-        self.now += 600
+        self.now += 9
+        self.control.run()
+        self.assertEqual(1, len(self.client.actions))
+        self.now += 1
         self.control.run()
         self.assertEqual(2, len(self.client.actions))
 
@@ -69,6 +78,23 @@ class OracleTests(unittest.TestCase):
         self.client.status = "RUNNING"
         self.assertFalse(self.control.run()["enabled"])
         self.assertEqual([], self.client.actions)
+
+    def test_concurrent_checks_submit_only_once(self):
+        self.client.error = CapacityError()
+        self.control.enable(True)
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            list(pool.map(lambda _: self.control.run(), range(5)))
+        self.assertEqual(1, len(self.client.actions))
+
+    def test_rate_limit_pauses_retry(self):
+        self.client.error = RateLimitError()
+        self.control.enable(True)
+        state = self.control.run()
+        self.assertFalse(state["enabled"])
+        self.assertEqual(1, len(self.client.actions))
+        self.now += 10
+        self.control.run()
+        self.assertEqual(1, len(self.client.actions))
 
     def test_unexpected_error_disables(self):
         self.client.error = RuntimeError("private detail")

@@ -9,6 +9,8 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+RETRY_INTERVAL_SECONDS = 10
+
 
 class OracleControl:
     def __init__(self, state_dir=None, client_factory=None, clock=time.time):
@@ -93,7 +95,7 @@ class OracleControl:
             if not manual and not state["enabled"]:
                 return state
             now = self.clock()
-            if not manual and now - float(state.get("last_attempt", 0)) < 600:
+            if not manual and now - float(state.get("last_attempt", 0)) < RETRY_INTERVAL_SECONDS:
                 return state
             try:
                 client, target = self._client()

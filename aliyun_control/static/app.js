@@ -79,7 +79,7 @@ function openOracleDialog(action) {
   const isStart = action === "start";
   const enabling = !oracleState.enabled;
   document.querySelector("#oracle-dialog-title").textContent = isStart ? "启动 Oracle 实例？" : (enabling ? "启用自动重试？" : "暂停自动重试？");
-  document.querySelector("#oracle-dialog-description").textContent = isStart ? "将向 Oracle 提交一次启动请求。" : (enabling ? "容量不足时，系统会间隔至少 10 分钟尝试启动。" : "暂停后，系统将不再自动提交启动请求。");
+  document.querySelector("#oracle-dialog-description").textContent = isStart ? "将向 Oracle 提交一次启动请求。" : (enabling ? "容量不足时，系统会间隔至少 10 秒尝试启动。" : "暂停后，系统将不再自动提交启动请求。");
   const input = document.querySelector("#oracle-totp");
   input.value = "";
   document.querySelector("#oracle-dialog").showModal();
