@@ -31,42 +31,89 @@ let activityHasMore = false;
 let activityLoading = false;
 let ssoSession = false;
 let oracleState = null;
+let oracleError = "";
+let oracleBusy = false;
+let pendingOracleAction = null;
+const ORACLE_TARGET = "__oracle__";
 
-async function refreshOracle() {
-  const info = document.querySelector("#oracle-info");
-  const result = document.querySelector("#oracle-result");
-  const start = document.querySelector("#oracle-start");
-  const retry = document.querySelector("#oracle-retry");
-  try {
-    oracleState = await api("/api/oracle");
-    info.textContent = oracleState.configured ? `${oracleState.name} · ${oracleState.region} · ${oracleState.status}` : "尚未配置 Oracle API";
-    result.textContent = oracleState.last_result || "";
-    start.disabled = !oracleState.configured || oracleState.status !== "STOPPED";
-    retry.disabled = !oracleState.configured;
-    retry.textContent = oracleState.enabled ? "暂停自动重试" : "启用自动重试";
-  } catch (error) {
-    info.textContent = `Oracle 状态读取失败：${error.message}`;
-    start.disabled = true;
-    retry.disabled = true;
-  }
+function oracleStatus(value) {
+  return ({ RUNNING: "运行中", STOPPED: "已停止", STARTING: "启动中", STOPPING: "停止中" })[value] || (value ? "未知状态" : "未知");
 }
 
-async function oracleAction(action) {
-  const code = window.prompt("请输入当前六位动态验证码以确认操作：");
-  if (code === null) return;
-  if (!/^\d{6}$/.test(code)) { showBanner("请输入六位动态验证码", true); return; }
+function renderOracle() {
+  const state = oracleState;
+  const configured = Boolean(state?.configured);
+  const status = configured ? oracleStatus(state.status) : (oracleError ? "查询失败" : "未配置");
+  document.querySelector("#oracle-heading").textContent = state?.name || "Oracle 实例";
+  document.querySelector("#oracle-info").textContent = configured ? (state.region || "Oracle Cloud") : "Oracle Cloud";
+  document.querySelector("#oracle-status").textContent = status;
+  document.querySelector("#oracle-dot").className = `status-dot ${oracleError ? "error" : String(state?.status || "unknown").toLowerCase()}`;
+  document.querySelector("#oracle-retry-state").textContent = configured ? (state.enabled ? "已启用" : "已暂停") : "未配置";
+  document.querySelector("#oracle-retry-state").classList.toggle("enabled", Boolean(state?.enabled));
+  document.querySelector("#oracle-last-attempt").textContent = state?.last_attempt ? formatTime(Number(state.last_attempt) * 1000) : "从未";
+  document.querySelector("#oracle-attempts").textContent = String(state?.attempts || 0);
+  document.querySelector("#oracle-result").textContent = oracleError || state?.last_result || (configured ? "暂无重试记录" : "尚未配置 Oracle API");
+  document.querySelector("#oracle-start").disabled = oracleBusy || !configured || state.status !== "STOPPED";
+  const retry = document.querySelector("#oracle-retry");
+  retry.disabled = oracleBusy || !configured;
+  retry.textContent = state?.enabled ? "暂停自动重试" : "启用自动重试";
+  document.querySelector("#oracle-refresh").disabled = oracleBusy;
+}
+
+async function refreshOracle() {
+  try {
+    oracleState = await api("/api/oracle");
+    oracleError = "";
+  } catch (error) {
+    oracleState = null;
+    oracleError = `状态读取失败：${error.message}`;
+  }
+  renderOracle();
+  renderTargetList();
+  renderFleetSummary();
+}
+
+function openOracleDialog(action) {
+  if (oracleBusy || !oracleState?.configured) return;
+  pendingOracleAction = action;
+  const isStart = action === "start";
+  const enabling = !oracleState.enabled;
+  document.querySelector("#oracle-dialog-title").textContent = isStart ? "启动 Oracle 实例？" : (enabling ? "启用自动重试？" : "暂停自动重试？");
+  document.querySelector("#oracle-dialog-description").textContent = isStart ? "将向 Oracle 提交一次启动请求。" : (enabling ? "容量不足时，系统会间隔至少 10 分钟尝试启动。" : "暂停后，系统将不再自动提交启动请求。");
+  const input = document.querySelector("#oracle-totp");
+  input.value = "";
+  document.querySelector("#oracle-dialog").showModal();
+  input.focus();
+}
+
+async function oracleAction(action, code) {
+  if (oracleBusy || !oracleState?.configured) return;
   const body = { totp: code };
   if (action === "retry") body.enabled = !oracleState.enabled;
+  oracleBusy = true;
+  renderOracle();
   try {
     const result = await api(`/api/oracle/${action}`, {method: "POST", body: JSON.stringify(body)});
     showBanner(result.last_result || "操作已完成");
   } catch (error) { showBanner(error.message, true); }
-  await refreshOracle();
+  finally { oracleBusy = false; await refreshOracle(); }
 }
 
 document.querySelector("#oracle-refresh").addEventListener("click", refreshOracle);
-document.querySelector("#oracle-start").addEventListener("click", () => oracleAction("start"));
-document.querySelector("#oracle-retry").addEventListener("click", () => oracleAction("retry"));
+document.querySelector("#oracle-start").addEventListener("click", () => openOracleDialog("start"));
+document.querySelector("#oracle-retry").addEventListener("click", () => openOracleDialog("retry"));
+document.querySelector("#oracle-cancel").addEventListener("click", () => document.querySelector("#oracle-dialog").close());
+document.querySelector("#oracle-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = document.querySelector("#oracle-totp");
+  const code = input.value.trim();
+  if (!/^\d{6}$/.test(code) || !pendingOracleAction) return;
+  const action = pendingOracleAction;
+  pendingOracleAction = null;
+  input.value = "";
+  document.querySelector("#oracle-dialog").close();
+  await oracleAction(action, code);
+});
 
 function base64urlToBytes(value) {
   const text = String(value);
@@ -377,7 +424,8 @@ function updateActionAvailability() {
 }
 
 function renderTargetList() {
-  elements.targetList.replaceChildren(...targets.map((target) => {
+  const previousScroll = elements.targetList.scrollLeft;
+  const rows = targets.map((target) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = `target-row${target.id === selectedId ? " selected" : ""}`;
@@ -403,12 +451,38 @@ function renderTargetList() {
       void loadActivity(true);
     });
     return button;
-  }));
+  });
+  const oracle = document.createElement("button");
+  oracle.type = "button";
+  oracle.className = `target-row${selectedId === ORACLE_TARGET ? " selected" : ""}`;
+  oracle.setAttribute("aria-pressed", String(selectedId === ORACLE_TARGET));
+  const dot = document.createElement("span");
+  dot.className = `status-dot mini ${oracleError ? "error" : String(oracleState?.status || "unknown").toLowerCase()}`;
+  dot.setAttribute("aria-hidden", "true");
+  const copy = document.createElement("span");
+  copy.className = "target-copy";
+  const name = document.createElement("strong");
+  name.textContent = oracleState?.name || "Oracle 实例";
+  const meta = document.createElement("small");
+  meta.textContent = `Oracle Cloud · ${oracleState?.region || (oracleError ? "连接异常" : "未配置")}`;
+  copy.append(name, meta);
+  const state = document.createElement("span");
+  state.className = "target-state";
+  state.textContent = oracleError ? "异常" : (oracleState?.configured ? oracleStatus(oracleState.status) : "未配置");
+  oracle.append(dot, copy, state);
+  oracle.addEventListener("click", () => {
+    selectedId = ORACLE_TARGET;
+    render();
+    elements.targetList.querySelector(".target-row.selected")?.scrollIntoView({block: "nearest", inline: "nearest"});
+  });
+  elements.targetList.replaceChildren(...rows, oracle);
+  elements.targetList.scrollLeft = previousScroll;
 }
 
 function renderDetail() {
   const target = selectedTarget();
   elements.targetDetail.hidden = !target;
+  document.querySelector("#oracle-detail").hidden = selectedId !== ORACLE_TARGET;
   if (!target) return;
   elements.targetAccount.textContent = target.account;
   elements.targetName.textContent = target.name;
@@ -451,9 +525,15 @@ function renderDetail() {
   updateActionAvailability();
 }
 
+function renderFleetSummary() {
+  const count = targets.length + Number(Boolean(oracleState?.configured));
+  const running = targets.filter((item) => item.status === "Running").length + Number(oracleState?.status === "RUNNING");
+  elements.fleetMeta.textContent = `${count} 台实例 · ${running} 台运行中`;
+  elements.fleetCount.textContent = String(count);
+}
+
 function render() {
-  elements.fleetMeta.textContent = `${targets.length} 台实例 · ${targets.filter((item) => item.status === "Running").length} 台运行中`;
-  elements.fleetCount.textContent = String(targets.length);
+  renderFleetSummary();
   renderTargetList();
   renderDetail();
 }
@@ -688,7 +768,7 @@ async function refresh(preserveBanner = false) {
     const data = await api("/api/overview");
     await refreshOracle();
     targets = data.targets || [];
-    if (!targets.some((target) => target.id === selectedId)) selectedId = targets[0]?.id || null;
+    if (selectedId !== ORACLE_TARGET && !targets.some((target) => target.id === selectedId)) selectedId = targets[0]?.id || ORACLE_TARGET;
     render();
     await loadActivity(true);
     if (!preserveBanner) showBanner("");

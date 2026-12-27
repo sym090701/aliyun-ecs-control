@@ -123,6 +123,15 @@ button:not(:disabled):active { transform: translateY(1px) scale(.99); }
 .power-symbol::before { position: absolute; top: -4px; left: 7px; width: 3px; height: 12px; border-radius: 2px; background: currentColor; content: ""; }
 .stop-symbol { border: 3px solid currentColor; border-radius: 3px; }
 
+.oracle-grid { align-items: stretch; }
+.oracle-control, .oracle-policy { min-height: 0; }
+.oracle-description { margin: 24px 0 16px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.oracle-start { width: 100%; min-height: 88px; }
+.oracle-retry-state { color: var(--muted); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.oracle-retry-state.enabled { color: var(--green); }
+.oracle-policy-list { margin: 18px 0 12px; }
+.oracle-result { min-height: 38px; margin: 0 0 12px; color: var(--muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+
 .switch { display: inline-flex; width: 44px; height: 26px; flex: 0 0 44px; }
 .switch input { position: absolute; opacity: 0; pointer-events: none; }
 .switch-track { position: relative; width: 100%; border-radius: 13px; background: #b6c0c5; transition: background 160ms ease; }
@@ -266,6 +275,7 @@ button:not(:disabled):active { transform: translateY(1px) scale(.99); }
   .threshold-input-row input { flex: 1 1 auto; width: auto; min-width: 0; }
   .control-grid { display: grid; }
   .control-panel, .policy-panel { min-height: auto; padding: 22px; }
+  .oracle-start { min-height: 72px; }
   .schedule-panel { padding: 22px; }
   .schedule-toolbar { justify-content: stretch; }
   .schedule-toolbar label { width: 100%; }

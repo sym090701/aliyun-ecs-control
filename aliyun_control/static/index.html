@@ -42,17 +42,6 @@
 
     <div id="banner" class="banner" role="status" hidden></div>
 
-    <section class="management-section" aria-labelledby="oracle-heading">
-      <div class="management-section-heading"><div><p class="section-label">Oracle Cloud</p><h2 id="oracle-heading">实例恢复</h2></div></div>
-      <p id="oracle-info">正在读取 Oracle 配置…</p>
-      <p id="oracle-result" role="status"></p>
-      <div class="power-actions">
-        <button id="oracle-refresh" class="button quiet" type="button">刷新状态</button>
-        <button id="oracle-start" class="button primary" type="button" disabled>启动实例</button>
-        <button id="oracle-retry" class="button secondary" type="button" disabled>启用自动重试</button>
-      </div>
-    </section>
-
     <section id="fleet-view" class="fleet-layout">
       <aside class="fleet-panel" aria-labelledby="fleet-heading">
         <div class="fleet-heading">
@@ -251,6 +240,44 @@
           </div>
         </section>
       </section>
+
+      <section id="oracle-detail" class="target-detail" aria-live="polite" hidden>
+        <div class="target-header">
+          <div>
+            <p class="section-label">Oracle Cloud</p>
+            <h2 id="oracle-heading">Oracle 实例</h2>
+            <p id="oracle-info">正在读取实例状态…</p>
+          </div>
+          <div class="target-status">
+            <span id="oracle-dot" class="status-dot unknown" aria-hidden="true"></span>
+            <strong id="oracle-status">未知</strong>
+          </div>
+        </div>
+
+        <div class="control-grid oracle-grid">
+          <section class="control-panel oracle-control" aria-labelledby="oracle-control-heading">
+            <div class="panel-heading">
+              <div><p class="section-label">实例操作</p><h3 id="oracle-control-heading">手动启动</h3></div>
+              <button id="oracle-refresh" class="button quiet" type="button">刷新状态</button>
+            </div>
+            <p class="oracle-description">启动已停止的实例，需要输入动态验证码。</p>
+            <button id="oracle-start" class="power-button start oracle-start" type="button" disabled><span class="power-symbol" aria-hidden="true"></span>启动实例</button>
+          </section>
+          <section class="policy-panel oracle-policy" aria-labelledby="oracle-retry-heading">
+            <div class="panel-heading">
+              <div><p class="section-label">容量恢复</p><h3 id="oracle-retry-heading">自动重试</h3></div>
+              <span id="oracle-retry-state" class="oracle-retry-state">--</span>
+            </div>
+            <dl class="policy-list oracle-policy-list">
+              <div><dt>重试间隔</dt><dd>至少 10 分钟</dd></div>
+              <div><dt>上次尝试</dt><dd id="oracle-last-attempt">从未</dd></div>
+              <div><dt>尝试次数</dt><dd id="oracle-attempts">0</dd></div>
+            </dl>
+            <p id="oracle-result" class="oracle-result" role="status"></p>
+            <button id="oracle-retry" class="button secondary wide" type="button" disabled>启用自动重试</button>
+          </section>
+        </div>
+      </section>
     </section>
 
     <section id="management-view" class="management-view" hidden>
@@ -297,6 +324,18 @@
       </section>
     </section>
   </main>
+
+  <dialog id="oracle-dialog" class="confirm-dialog" aria-labelledby="oracle-dialog-title">
+    <form id="oracle-form" autocomplete="off">
+      <h2 id="oracle-dialog-title">确认操作</h2>
+      <p id="oracle-dialog-description"></p>
+      <label class="confirm-totp"><span>当前动态验证码</span><input id="oracle-totp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
+      <div class="dialog-actions">
+        <button id="oracle-cancel" class="button quiet" type="button">取消</button>
+        <button class="button primary" type="submit">确认</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="stop-dialog" class="confirm-dialog">
     <form method="dialog">
