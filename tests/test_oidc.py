@@ -77,7 +77,7 @@ class OIDCTests(unittest.TestCase):
         from aliyun_control.server import SessionStore
         store = SessionStore(60)
         local = store.create()
-        remote = store.create(sso=True)
+        remote = store.create(method="sso")
         self.assertFalse(store.is_sso(local))
         self.assertTrue(store.is_sso(remote))
         store.revoke(remote)

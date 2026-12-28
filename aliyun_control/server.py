@@ -63,43 +63,38 @@ class LoginLimiter:
 class SessionStore:
     def __init__(self, lifetime_seconds: int) -> None:
         self.lifetime_seconds = lifetime_seconds
-        self._sessions: Dict[str, float] = {}
-        self._sso_sessions = set()
+        self._sessions: Dict[str, tuple[float, str]] = {}
         self._lock = threading.Lock()
 
-    def create(self, sso: bool = False) -> str:
+    def create(self, method: str = "totp") -> str:
         token = secrets.token_urlsafe(32)
+        lifetime = min(self.lifetime_seconds, 900) if method == "sso" else self.lifetime_seconds
         with self._lock:
             self._purge_locked()
-            self._sessions[token] = time.monotonic() + (min(self.lifetime_seconds, 900) if sso else self.lifetime_seconds)
-            if sso:
-                self._sso_sessions.add(token)
+            self._sessions[token] = (time.monotonic() + lifetime, method)
         return token
 
-    def valid(self, token: str) -> bool:
-        if not token:
-            return False
+    def method(self, token: str) -> Optional[str]:
         with self._lock:
             self._purge_locked()
-            expires = self._sessions.get(token, 0)
-            return expires > time.monotonic()
+            session = self._sessions.get(token)
+            return session[1] if session else None
+
+    def valid(self, token: str) -> bool:
+        return self.method(token) is not None
 
     def is_sso(self, token: str) -> bool:
-        with self._lock:
-            self._purge_locked()
-            return token in self._sso_sessions
+        return self.method(token) == "sso"
 
     def revoke(self, token: str) -> None:
         with self._lock:
             self._sessions.pop(token, None)
-            self._sso_sessions.discard(token)
 
     def _purge_locked(self) -> None:
         now = time.monotonic()
-        expired = [token for token, expires in self._sessions.items() if expires <= now]
+        expired = [token for token, (expires, _) in self._sessions.items() if expires <= now]
         for token in expired:
             self._sessions.pop(token, None)
-            self._sso_sessions.discard(token)
 
 
 class ChallengeStore:
@@ -264,7 +259,10 @@ def create_handler(config: Config, fleet: ControlFleet):
                 return False
             return True
 
-        def _require_step_up(self, body: Dict[str, Any]) -> bool:
+        def _require_step_up(self, body: Dict[str, Any], *, allow_passkey: bool = True) -> bool:
+            if allow_passkey and sessions.method(self._session_token()) == "passkey":
+                body.pop("totp", None)
+                return True
             if totp is None:
                 self._send_json(
                     HTTPStatus.FORBIDDEN,
@@ -334,7 +332,7 @@ def create_handler(config: Config, fleet: ControlFleet):
                 if not valid:
                     self._send_json(HTTPStatus.UNAUTHORIZED, {"ok": False, "error": "SSO authentication failed"}, cookie="ecs_oidc_state=; Path=/auth/oidc; HttpOnly; Secure; SameSite=Lax; Max-Age=0")
                     return
-                session = sessions.create(sso=True)
+                session = sessions.create(method="sso")
                 secure = "; Secure" if config.cookie_secure else ""
                 self.send_response(HTTPStatus.FOUND)
                 self.send_header("Location", "/")
@@ -343,10 +341,14 @@ def create_handler(config: Config, fleet: ControlFleet):
                 self._security_headers()
                 self.end_headers()
             elif path == "/api/session":
-                self._send_json(
-                    HTTPStatus.OK,
-                    {"ok": True, "authenticated": self._authenticated(), "sso_available": bool(oidc), "sso_session": sessions.is_sso(self._session_token())},
-                )
+                method = sessions.method(self._session_token())
+                self._send_json(HTTPStatus.OK, {
+                    "ok": True,
+                    "authenticated": method is not None,
+                    "sso_available": bool(oidc),
+                    "sso_session": method == "sso",
+                    "auth_method": method,
+                })
             elif path == "/healthz":
                 self._send_json(
                     HTTPStatus.OK,
@@ -417,7 +419,7 @@ def create_handler(config: Config, fleet: ControlFleet):
                 return
 
             if path in {"/api/oracle/start", "/api/oracle/retry"}:
-                if not self._require_step_up(body):
+                if not self._require_step_up(body, allow_passkey=False):
                     return
                 if path.endswith("/start"):
                     self._handle(lambda: oracle.run(manual=True))
@@ -598,7 +600,7 @@ def create_handler(config: Config, fleet: ControlFleet):
                 self._send_json(HTTPStatus.UNAUTHORIZED, {"ok": False, "error": "Invalid passkey"}, cookie=self._clear_challenge_cookie())
                 return
             limiter.succeeded(address)
-            session = sessions.create()
+            session = sessions.create(method="passkey")
             secure = "; Secure" if config.cookie_secure else ""
             cookie = f"ecs_control_session={session}; Path=/; HttpOnly; SameSite=Strict; Max-Age={config.session_hours * 3600}{secure}"
             self._send_json(HTTPStatus.OK, {"ok": True}, cookie=cookie)

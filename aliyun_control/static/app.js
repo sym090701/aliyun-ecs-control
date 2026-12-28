@@ -29,7 +29,19 @@ let activityTargetId = null;
 let activityOffset = 0;
 let activityHasMore = false;
 let activityLoading = false;
-let ssoSession = false;
+let authMethod = null;
+
+function setAuthMethod(method) {
+  authMethod = method;
+  const needsCode = method !== "passkey";
+  for (const input of [elements.accountTotp, elements.instanceTotp, elements.deleteTotp]) {
+    input.closest("label").hidden = !needsCode;
+    input.disabled = !needsCode;
+    input.required = needsCode;
+    input.value = "";
+  }
+}
+
 let oracleState = null;
 let oracleError = "";
 let oracleBusy = false;
@@ -612,8 +624,8 @@ async function refreshPasskeys() {
 async function registerPasskey() {
   const name = window.prompt("给这个 Passkey 起个名字，例如：MacBook Touch ID");
   if (!name) return;
-  const totp = window.prompt("请输入当前六位动态验证码");
-  if (!totp) return;
+  const totp = authMethod === "passkey" ? undefined : window.prompt("请输入当前六位动态验证码");
+  if (authMethod !== "passkey" && !totp) return;
   try {
     const options = await api("/api/passkeys/register/options", { method: "POST", body: JSON.stringify({ name, totp }) });
     const credential = await navigator.credentials.create({ publicKey: prepareCreationOptions(options) });
@@ -627,8 +639,10 @@ async function registerPasskey() {
 }
 
 async function revokePasskey(item) {
-  const totp = window.prompt(`请输入当前动态验证码以撤销“${item.name || "Passkey"}”`);
-  if (!totp) return;
+  const name = item.name || "Passkey";
+  if (authMethod === "passkey" && !window.confirm(`确定撤销“${name}”？`)) return;
+  const totp = authMethod === "passkey" ? undefined : window.prompt(`请输入当前动态验证码以撤销“${name}”`);
+  if (authMethod !== "passkey" && !totp) return;
   try {
     await api(`/api/passkeys/${encodeURIComponent(item.credential_id)}`, { method: "DELETE", body: JSON.stringify({ totp }) });
     await refreshPasskeys();
@@ -651,7 +665,7 @@ async function loginWithPasskey() {
     const credential = await navigator.credentials.get({ publicKey: prepareRequestOptions(options) });
     if (!credential) throw new Error("Passkey 登录被取消");
     await api("/api/passkeys/login/verify", { method: "POST", body: JSON.stringify({ credential: serializeCredential(credential) }) });
-    ssoSession = false;
+    setAuthMethod("passkey");
     showDashboard();
     await refresh();
   } catch (error) {
@@ -823,7 +837,7 @@ async function runTargetAction(action, body, pendingLabel, successLabel) {
   showBanner("");
   try {
     const requestBody = { ...(body || {}) };
-    if (ssoSession) {
+    if (authMethod === "sso") {
       const code = window.prompt("请输入当前动态验证码以确认此操作：");
       if (code === null) throw new Error("已取消操作");
       if (!/^\d{6}$/.test(code)) throw new Error("请输入六位动态验证码");
@@ -847,7 +861,7 @@ elements.loginForm.addEventListener("submit", async (event) => {
   submit.disabled = true;
   try {
     await api("/api/login", { method: "POST", body: JSON.stringify({ totp: elements.totp.value }) });
-    ssoSession = false;
+    setAuthMethod("totp");
     elements.totp.value = "";
     showDashboard();
     await refresh();
@@ -916,7 +930,7 @@ elements.activityMore.addEventListener("click", () => void loadActivity());
 elements.accountTest.addEventListener("click", async () => {
   elements.accountError.textContent = "";
   elements.accountError.classList.remove("success");
-  if (!elements.accountTotp.reportValidity()) return;
+  if (authMethod !== "passkey" && !elements.accountTotp.reportValidity()) return;
   if (!editingAccountId && (!elements.accountKeyId.reportValidity() || !elements.accountKeySecret.reportValidity())) return;
   elements.accountTest.disabled = true;
   try {
@@ -926,7 +940,7 @@ elements.accountTest.addEventListener("click", async () => {
         account_id: editingAccountId,
         access_key_id: elements.accountKeyId.value.trim(),
         access_key_secret: elements.accountKeySecret.value,
-        totp: elements.accountTotp.value.trim(),
+        totp: authMethod === "passkey" ? undefined : elements.accountTotp.value.trim(),
       }),
     });
     elements.accountError.textContent = "凭据验证成功";
@@ -948,7 +962,7 @@ elements.accountForm.addEventListener("submit", async (event) => {
     name: elements.accountName.value.trim(),
     access_key_id: elements.accountKeyId.value.trim(),
     access_key_secret: elements.accountKeySecret.value,
-    totp: elements.accountTotp.value.trim(),
+    totp: authMethod === "passkey" ? undefined : elements.accountTotp.value.trim(),
   };
   try {
     const path = editingAccountId ? `/api/accounts/${encodeURIComponent(editingAccountId)}` : "/api/accounts";
@@ -978,7 +992,7 @@ elements.instanceForm.addEventListener("submit", async (event) => {
     region: elements.instanceRegion.value.trim(),
     instance_id: elements.instanceCloudId.value.trim(),
     traffic_threshold_gb: Number(elements.instanceThreshold.value),
-    totp: elements.instanceTotp.value.trim(),
+    totp: authMethod === "passkey" ? undefined : elements.instanceTotp.value.trim(),
   };
   try {
     const path = editingInstanceId ? `/api/instances/${encodeURIComponent(editingInstanceId)}` : "/api/instances";
@@ -1003,7 +1017,7 @@ elements.deleteForm.addEventListener("submit", async (event) => {
   try {
     await api(`/api/${pendingDelete.resource}/${encodeURIComponent(pendingDelete.id)}`, {
       method: "DELETE",
-      body: JSON.stringify({ totp: elements.deleteTotp.value.trim() }),
+      body: JSON.stringify({ totp: authMethod === "passkey" ? undefined : elements.deleteTotp.value.trim() }),
     });
     elements.deleteTotp.value = "";
     elements.deleteDialog.close();
@@ -1020,6 +1034,7 @@ elements.deleteForm.addEventListener("submit", async (event) => {
 
 elements.logoutButton.addEventListener("click", async () => {
   await api("/api/logout", { method: "POST", body: "{}" }).catch(() => null);
+  setAuthMethod(null);
   managementOpen = false;
   elements.managementView.hidden = true;
   elements.fleetView.hidden = false;
@@ -1032,7 +1047,7 @@ elements.logoutButton.addEventListener("click", async () => {
   try {
     const session = await api("/api/session");
     document.getElementById("sso-login").hidden = !session.sso_available;
-    ssoSession = !!session.sso_session;
+    setAuthMethod(session.auth_method);
     if (session.authenticated) {
       showDashboard();
       await refresh();

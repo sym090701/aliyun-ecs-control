@@ -6,7 +6,7 @@ Set `ECS_OIDC_CONFIG` to a protected JSON file readable only by the service acco
 
 The SSO session is local to this app and expires after at most 15 minutes. Logging out revokes the app session but does not sign out of the identity provider; revocation at the provider cannot immediately revoke an already-issued app session. Retain and verify an independent recovery login. Do not enable this integration until enrollment, recovery, and access controls have been tested.
 
-The ECS console still requires its existing TOTP for account and instance management. Sessions created through OIDC also require a fresh ECS TOTP for each target action. These are independent of the IdP's own two-factor authentication. The frontend prompts for this code only for SSO sessions; the server enforces it. The TOTP checks share the application login rate limiter.
+A session established with a verified Passkey can manage accounts, instances, and Passkeys without an additional TOTP. Other sessions still require ECS TOTP for those operations. Sessions created through OIDC also require a fresh ECS TOTP for each target action. These are independent of the IdP's own two-factor authentication. The frontend requests a code for target actions only in SSO sessions. The server enforces these rules. The TOTP checks share the application login rate limiter.
 
 Reverse proxies must not record the callback query string, which can contain authorization codes or state; similarly, do not log credentials, tokens or raw OIDC request parameters from the IdP. Do not trust identity headers supplied by browsers. Limit the proxy to known hosts and preserve host, scheme and client-address handling without trusting spoofed forwarded headers.
 

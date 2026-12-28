@@ -12,7 +12,7 @@ OCI 配置位于 `/etc/aliyun-ecs-oracle/config.json`，内容是 OCI Python SDK
 ## 功能
 
 - 多账号、多地域、多实例统一管理；
-- 网页添加、更新和删除账号与实例，敏感变更需要 TOTP 复验；
+- 网页添加、更新和删除账号与实例，Passkey 登录后可直接进行管理，其他登录方式的敏感变更需要 TOTP 复验；
 - 网页查看实例状态、账号、地域和 CDT 汇总流量；
 - 手动启动和正常停止实例，停机操作需要二次确认；
 - 每台实例按星期逐日设置独立的启动时间、停止时间和 IANA 时区，并可批量调整所选日期的时间；
@@ -79,7 +79,7 @@ sudo ./install.sh
 
 ## 网页管理账号与实例
 
-登录后打开“管理”，可以添加多个阿里云内地或国际账号，并把不同地域的 ECS 实例绑定到对应账号。添加、替换、删除和凭据测试均要求再次输入当前 TOTP。
+登录后打开“管理”，可以添加多个阿里云内地或国际账号，并把不同地域的 ECS 实例绑定到对应账号。Passkey 会话可以直接添加、替换、删除和测试凭据。使用其他方式登录时，这些操作要求再次输入当前 TOTP。
 
 AccessKey Secret 只在提交时进入服务端，网页和读取 API 不会返回原值。托管配置默认加密写入 `/var/lib/aliyun-ecs-control/config.json`，权限为 `aliyun-ecs-control:aliyun-ecs-control 0600`；Fernet 主密钥保存在 `/etc/aliyun-ecs-control.key`，权限为 `root:aliyun-ecs-control 0640`。加密主要降低配置文件或备份被单独泄露的风险，不能替代最小权限 RAM 策略。
 
@@ -153,7 +153,7 @@ systemd timer 每分钟检查一次。同一实例、日期、分钟和动作只
 3. 公网仅开放 `443/tcp`；
 4. 设置 `COOKIE_SECURE=true`；
 5. 设置 `TRUST_PROXY=true`；
-6. 配置 `TOTP_SECRET`；网页登录仅接受当前六位动态验证码；
+6. 配置 `TOTP_SECRET`；动态验证码登录使用当前六位验证码；
 7. 保持 `/etc/aliyun-ecs-control.key` 仅对 root 和服务组可读；
 8. Passkey 凭据保存在加密的 `PASSKEY_PATH` 文件中；
 9. 使用最小权限 RAM 用户；

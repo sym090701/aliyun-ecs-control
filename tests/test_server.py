@@ -403,8 +403,48 @@ class ServerTests(unittest.TestCase):
         self.assertIn("Unknown schedule timezone", data["error"])
 
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_passkey_session_can_manage_without_code(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        credential_id = "dGVzdA"
+        stored = {"credential_id": credential_id, "public_key": "a2V5", "sign_count": 0}
+        with (
+            patch("aliyun_control.server.PasskeyStore.credentials", [stored]),
+            patch("aliyun_control.server.PasskeyStore.find", return_value=stored),
+            patch("aliyun_control.server.PasskeyStore.update_sign_count"),
+            patch("aliyun_control.server.verify_authentication_response",
+                  return_value=SimpleNamespace(new_sign_count=1)) as verify,
+        ):
+            status, _, headers = self.request("POST", "/api/passkeys/login/options", {})
+            self.assertEqual(status, 200)
+            challenge_cookie = headers["Set-Cookie"].split(";", 1)[0]
+            status, _, headers = self.request(
+                "POST", "/api/passkeys/login/verify",
+                {"credential": {"id": credential_id}}, {"Cookie": challenge_cookie},
+            )
+        self.assertEqual(status, 200)
+        self.assertTrue(verify.call_args.kwargs["require_user_verification"])
+        cookie = headers["Set-Cookie"].split(";", 1)[0]
+        _, session, _ = self.request("GET", "/api/session", headers={"Cookie": cookie})
+        self.assertEqual(session["auth_method"], "passkey")
+
+        body = {"id": "test", "name": "Test", "access_key_id": "test-id", "access_key_secret": "test-secret"}
+        denied, _, _ = self.request("POST", "/api/accounts", body, {"Cookie": cookie})
+        self.assertEqual(denied, 403)
+        status, _, _ = self.request("POST", "/api/accounts", body, self.write_headers(cookie))
+        self.assertEqual(status, 200)
+        status, _, _ = self.request("DELETE", "/api/accounts/test", {}, self.write_headers(cookie))
+        self.assertEqual(status, 200)
+        status, _, _ = self.request("POST", "/api/passkeys/register/options",
+                                    {"name": "New key"}, self.write_headers(cookie))
+        self.assertEqual(status, 200)
+        status, _, _ = self.request("POST", "/api/oracle/start", {}, self.write_headers(cookie))
+        self.assertEqual(status, 403)
+        self.request("POST", "/api/logout", {}, self.write_headers(cookie))
+        status, _, _ = self.request("POST", "/api/accounts", body, self.write_headers(cookie))
+        self.assertEqual(status, 401)
+
 
 class SSOFlowTests(ServerTests):
     def test_sso_session_requires_totp_for_target_actions(self):
@@ -433,3 +473,7 @@ class SSOFlowTests(ServerTests):
             code = pyotp.TOTP(self.config.totp_secret).now()
             accepted, _, _ = self.request('POST', '/api/targets/cn-one/start', {'totp': code}, self.write_headers(session_cookie))
             self.assertEqual(accepted, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()
