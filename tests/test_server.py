@@ -439,8 +439,10 @@ class ServerTests(unittest.TestCase):
         status, _, _ = self.request("POST", "/api/passkeys/register/options",
                                     {"name": "New key"}, self.write_headers(cookie))
         self.assertEqual(status, 200)
-        status, _, _ = self.request("POST", "/api/oracle/start", {}, self.write_headers(cookie))
-        self.assertEqual(status, 403)
+        with patch("aliyun_control.oracle.OracleControl.run", return_value={"status": "test"}) as run:
+            status, _, _ = self.request("POST", "/api/oracle/start", {}, self.write_headers(cookie))
+        self.assertEqual(status, 200)
+        run.assert_called_once_with(manual=True)
         self.request("POST", "/api/logout", {}, self.write_headers(cookie))
         status, _, _ = self.request("POST", "/api/accounts", body, self.write_headers(cookie))
         self.assertEqual(status, 401)

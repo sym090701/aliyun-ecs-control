@@ -259,8 +259,8 @@ def create_handler(config: Config, fleet: ControlFleet):
                 return False
             return True
 
-        def _require_step_up(self, body: Dict[str, Any], *, allow_passkey: bool = True) -> bool:
-            if allow_passkey and sessions.method(self._session_token()) == "passkey":
+        def _require_step_up(self, body: Dict[str, Any]) -> bool:
+            if sessions.method(self._session_token()) == "passkey":
                 body.pop("totp", None)
                 return True
             if totp is None:
@@ -419,7 +419,7 @@ def create_handler(config: Config, fleet: ControlFleet):
                 return
 
             if path in {"/api/oracle/start", "/api/oracle/retry"}:
-                if not self._require_step_up(body, allow_passkey=False):
+                if not self._require_step_up(body):
                     return
                 if path.endswith("/start"):
                     self._handle(lambda: oracle.run(manual=True))

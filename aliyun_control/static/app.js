@@ -93,14 +93,18 @@ function openOracleDialog(action) {
   document.querySelector("#oracle-dialog-title").textContent = isStart ? "启动 Oracle 实例？" : (enabling ? "启用自动重试？" : "暂停自动重试？");
   document.querySelector("#oracle-dialog-description").textContent = isStart ? "将向 Oracle 提交一次启动请求。" : (enabling ? "容量不足时，系统会间隔至少 10 秒尝试启动。" : "暂停后，系统将不再自动提交启动请求。");
   const input = document.querySelector("#oracle-totp");
+  const needsCode = authMethod !== "passkey";
   input.value = "";
+  input.required = needsCode;
+  input.disabled = !needsCode;
+  input.closest("label").hidden = !needsCode;
   document.querySelector("#oracle-dialog").showModal();
-  input.focus();
+  if (needsCode) input.focus();
 }
 
 async function oracleAction(action, code) {
   if (oracleBusy || !oracleState?.configured) return;
-  const body = { totp: code };
+  const body = authMethod === "passkey" ? {} : { totp: code };
   if (action === "retry") body.enabled = !oracleState.enabled;
   oracleBusy = true;
   renderOracle();
@@ -119,7 +123,7 @@ document.querySelector("#oracle-form").addEventListener("submit", async (event) 
   event.preventDefault();
   const input = document.querySelector("#oracle-totp");
   const code = input.value.trim();
-  if (!/^\d{6}$/.test(code) || !pendingOracleAction) return;
+  if (!pendingOracleAction || (authMethod !== "passkey" && !/^\d{6}$/.test(code))) return;
   const action = pendingOracleAction;
   pendingOracleAction = null;
   input.value = "";
